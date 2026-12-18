@@ -937,3 +937,54 @@ function downloadLaporanZip(items, selectedBagian) {
     count: blobs.length
   };
 }
+
+function doPost(e) {
+  const ALLOWED_FNS = {
+    loginUser: loginUser,
+    getInitialAppData: getInitialAppData,
+    getNumberingConfigs: getNumberingConfigs,
+    saveNumberingConfig: saveNumberingConfig,
+    getNextQueueNumberPreview: getNextQueueNumberPreview,
+    submitPerjalananDinas: submitPerjalananDinas,
+    updatePerjalananDinas: updatePerjalananDinas,
+    deletePerjalananDinas: deletePerjalananDinas,
+    getPerjalananDinasList: getPerjalananDinasList,
+    uploadDocumentForRow: uploadDocumentForRow,
+    getUsersList: getUsersList,
+    saveUser: saveUser,
+    deleteUser: deleteUser,
+    getDropdowns: getDropdowns,
+    addDropdownItem: addDropdownItem,
+    updateDropdownItem: updateDropdownItem,
+    importDropdownItems: importDropdownItems,
+    deleteDropdownItem: deleteDropdownItem,
+    sortDropdownCategory: sortDropdownCategory,
+    getTemplates: getTemplates,
+    addTemplate: addTemplate,
+    deleteTemplate: deleteTemplate,
+    getSettings: getSettings,
+    saveSettings: saveSettings,
+    getPublicBranding: getPublicBranding,
+    downloadLaporanZip: downloadLaporanZip
+  };
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(raw);
+    const fnName = String(body.fn || '');
+    const args = Array.isArray(body.args) ? body.args : [];
+    if (!ALLOWED_FNS[fnName]) {
+      return ContentService.createTextOutput(JSON.stringify({
+        success: false,
+        message: 'Fungsi API tidak dikenal: ' + fnName
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    const result = ALLOWED_FNS[fnName].apply(null, args);
+    return ContentService.createTextOutput(JSON.stringify(result))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({
+      success: false,
+      message: err.message || String(err)
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
