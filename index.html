@@ -844,15 +844,15 @@
               </div>
               <div class="form-group" id="cfg-api-url-wrap" style="grid-column: 1 / -1;">
                 <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <span>URL Web App Apps Script (API <code>/exec</code> untuk GitHub / Vercel / Hosting Lain)</span>
+                  <span>ID Deployment / URL Web App Apps Script (Otomatis Ubah &amp; Hubungkan)</span>
                   <span id="api-status-badge" style="font-size:10px;padding:2px 8px;border-radius:99px;background:#f1f5f9;color:#475569;">Memeriksa...</span>
                 </label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <input type="url" id="set-api-url" class="form-control" style="flex:1;min-width:220px;" placeholder="https://script.google.com/macros/s/.../exec" />
+                  <input type="text" id="set-api-url" class="form-control" style="flex:1;min-width:220px;" placeholder="Tempel ID Deployment (AKfycb...) atau URL .../exec" onpaste="handleApiUrlPaste(event)" />
                   <button type="button" class="btn btn-primary btn-sm" onclick="saveApiUrlFromUI('set-api-url')">💾 Simpan &amp; Hubungkan</button>
                   <button type="button" class="btn btn-outline btn-sm" onclick="clearApiUrlFromUI()">Reset</button>
                 </div>
-                <span style="font-size:11px;color:var(--text-muted);">Khusus Superadmin. Bisa diperbarui kapan saja di browser ini tanpa mengedit kode HTML.</span>
+                <span style="font-size:11px;color:var(--text-muted);">Cukup paste <b>ID Deployment</b> (<code>AKfycb...</code>) atau <b>URL Web App</b> — otomatis diformat ke <code>/exec</code>, dihubungkan, dan disimpan ke Google Sheets agar perangkat lain ikut berpindah otomatis.</span>
               </div>
               <div class="form-group">
                 <label>Maksimal Ukuran Upload SPT PDF</label>
@@ -1264,20 +1264,54 @@
     };
 
     const isGAS = typeof google !== 'undefined' && google.script && google.script.run;
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbylCkIlp6cfcyQ-qMONNMIuKTFjVy5-xI_CPgehaahmal4La9IDz99YA9xcJQ6SVMmA/exec';
     const API_URL_STORAGE_KEY = 'siperdin_api_url';
+
+    function normalizeDeploymentUrl(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const urlMatch = s.match(/https?:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]{20,})(?:\/(?:exec|dev))?/i);
+      if (urlMatch && urlMatch[1]) {
+        return 'https://script.google.com/macros/s/' + urlMatch[1] + '/exec';
+      }
+      if (/^[A-Za-z0-9_-]{20,}$/.test(s)) {
+        return 'https://script.google.com/macros/s/' + s + '/exec';
+      }
+      if (/^https:\/\/script\.google\.com\//.test(s)) {
+        return s;
+      }
+      return '';
+    }
+
+    function handleApiUrlPaste(e) {
+      setTimeout(() => {
+        const inp = e.target;
+        const normalized = normalizeDeploymentUrl(inp.value);
+        if (normalized) {
+          inp.value = normalized;
+          saveApiUrlFromUI(inp.id);
+        }
+      }, 60);
+    }
 
     (function initApiUrlFromQuery() {
       try {
         const params = new URLSearchParams(window.location.search);
         const qApi = params.get('api');
-        if (qApi && /^https:\/\/script\.google\.com\//.test(qApi.trim())) {
-          localStorage.setItem(API_URL_STORAGE_KEY, qApi.trim());
+        const normalized = normalizeDeploymentUrl(qApi);
+        if (normalized) {
+          localStorage.setItem(API_URL_STORAGE_KEY, normalized);
         }
       } catch (e) {}
     })();
 
     function getApiUrl() {
-      try { return (localStorage.getItem(API_URL_STORAGE_KEY) || '').trim(); } catch (e) { return ''; }
+      try {
+        const saved = (localStorage.getItem(API_URL_STORAGE_KEY) || '').trim();
+        return saved || DEFAULT_API_URL;
+      } catch (e) {
+        return DEFAULT_API_URL;
+      }
     }
 
     function updateApiConnectionUI() {
@@ -1304,22 +1338,27 @@
 
     async function saveApiUrlFromUI(inputId) {
       const inp = document.getElementById(inputId);
-      const val = inp ? inp.value.trim() : '';
-      if (!val) {
+      const rawVal = inp ? inp.value.trim() : '';
+      if (!rawVal) {
         return clearApiUrlFromUI();
       }
-      if (!/^https:\/\/script\.google\.com\//.test(val)) {
-        return showToast('❌ URL harus dimulai dengan https://script.google.com/...');
+      const val = normalizeDeploymentUrl(rawVal);
+      if (!val) {
+        return showToast('❌ Masukkan ID Deployment (AKfycb...) atau URL Web App https://script.google.com/.../exec');
       }
+      if (inp) inp.value = val;
       try { localStorage.setItem(API_URL_STORAGE_KEY, val); } catch (e) {}
       updateApiConnectionUI();
       showToast('⏳ Menguji koneksi ke server Apps Script...');
       try {
         const pub = await callServer('getPublicBranding');
         if (pub && typeof pub === 'object' && !pub.message) {
-          APP_STATE.settings = { ...APP_STATE.settings, ...pub };
+          APP_STATE.settings = { ...APP_STATE.settings, ...pub, webAppApiUrl: val };
           applySettingsToUI();
-          showToast('✅ Berhasil terhubung ke Google Sheets & Drive!');
+          if (APP_STATE.user && String(APP_STATE.user.role).toLowerCase() === 'superadmin') {
+            callServer('saveSettings', APP_STATE.settings).catch(() => {});
+          }
+          showToast('✅ Berhasil terhubung & disimpan otomatis!');
         } else {
           showToast('⚠️ URL tersimpan, namun respons server: ' + ((pub && pub.message) || 'periksa deployment Web App.'));
         }
@@ -1331,7 +1370,7 @@
     function clearApiUrlFromUI() {
       try { localStorage.removeItem(API_URL_STORAGE_KEY); } catch (e) {}
       updateApiConnectionUI();
-      showToast('ℹ️ URL API direset (kembali ke mode lokal/bawaan).');
+      showToast('ℹ️ URL API dikembalikan ke URL bawaan aplikasi.');
     }
 
     function callServer(fnName, ...args) {
@@ -3546,6 +3585,13 @@
       try {
         const pub = await callServer('getPublicBranding');
         if (pub && typeof pub === 'object') {
+          if (!isGAS && pub.webAppApiUrl) {
+            const remoteUrl = normalizeDeploymentUrl(pub.webAppApiUrl);
+            if (remoteUrl && remoteUrl !== getApiUrl()) {
+              try { localStorage.setItem(API_URL_STORAGE_KEY, remoteUrl); } catch (e) {}
+              updateApiConnectionUI();
+            }
+          }
           APP_STATE.settings = { ...APP_STATE.settings, ...pub };
           applySettingsToUI();
         }
