@@ -320,6 +320,24 @@
         <img id="login-bottom-logo-img" src="" alt="Logo Bawah Login" style="object-fit:contain;border-radius:12px;" />
       </div>
 
+      <details id="api-config-details" style="margin-top:14px;text-align:left;border-top:1px dashed rgba(148,163,184,0.45);padding-top:10px;">
+        <summary style="cursor:pointer;font-size:11px;font-weight:600;color:var(--text-muted);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span>⚙️ Koneksi Server (GitHub / Vercel)</span>
+          <span id="api-status-badge" style="font-size:10px;padding:2px 8px;border-radius:99px;background:#f1f5f9;color:#475569;">Memeriksa...</span>
+        </summary>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+          <label style="font-size:11px;color:var(--text-muted);">URL Web App Google Apps Script (berakhiran <code>/exec</code>)</label>
+          <input type="url" id="login-api-url-input" class="form-control" style="font-size:12px;padding:8px 10px;" placeholder="https://script.google.com/macros/s/.../exec" />
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="saveApiUrlFromUI('login-api-url-input')">💾 Simpan & Hubungkan</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="clearApiUrlFromUI()">Reset</button>
+          </div>
+          <div style="font-size:10px;color:var(--text-muted);line-height:1.4;">
+            Kosongkan jika dibuka langsung dari Google Apps Script. Untuk GitHub Pages / Vercel, tempel URL Web App <code>/exec</code> agar terhubung ke Google Sheets &amp; Drive tanpa ubah kode.
+          </div>
+        </div>
+      </details>
+
     </div>
   </div>
 
@@ -842,6 +860,14 @@
                 <label>URL Folder Google Drive</label>
                 <input type="url" id="set-drive-url" class="form-control" placeholder="https://drive.google.com/drive/folders/..." />
               </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label>URL Web App Apps Script (API <code>/exec</code> untuk GitHub / Vercel — opsional)</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <input type="url" id="set-api-url" class="form-control" style="flex:1;min-width:220px;" placeholder="https://script.google.com/macros/s/.../exec" />
+                  <button type="button" class="btn btn-outline btn-sm" onclick="saveApiUrlFromUI('set-api-url')">💾 Simpan URL API</button>
+                </div>
+                <span style="font-size:11px;color:var(--text-muted);">Bisa diperbarui kapan saja di browser ini tanpa mengedit kode HTML.</span>
+              </div>
               <div class="form-group">
                 <label>Maksimal Ukuran Upload SPT PDF</label>
                 <select id="set-max-spt" class="form-control" onchange="liveApplySettings()">
@@ -1252,6 +1278,76 @@
     };
 
     const isGAS = typeof google !== 'undefined' && google.script && google.script.run;
+    const API_URL_STORAGE_KEY = 'siperdin_api_url';
+
+    (function initApiUrlFromQuery() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const qApi = params.get('api');
+        if (qApi && /^https:\/\/script\.google\.com\//.test(qApi.trim())) {
+          localStorage.setItem(API_URL_STORAGE_KEY, qApi.trim());
+        }
+      } catch (e) {}
+    })();
+
+    function getApiUrl() {
+      try { return (localStorage.getItem(API_URL_STORAGE_KEY) || '').trim(); } catch (e) { return ''; }
+    }
+
+    function updateApiConnectionUI() {
+      const url = getApiUrl();
+      const loginInp = document.getElementById('login-api-url-input');
+      const setInp = document.getElementById('set-api-url');
+      const badge = document.getElementById('api-status-badge');
+      const details = document.getElementById('api-config-details');
+      if (loginInp) loginInp.value = url;
+      if (setInp) setInp.value = url;
+      if (isGAS) {
+        if (details) details.style.display = 'none';
+      } else if (badge) {
+        if (url) {
+          badge.textContent = '🟢 API Tersimpan';
+          badge.style.background = '#dcfce7';
+          badge.style.color = '#166534';
+        } else {
+          badge.textContent = '🟡 Mode Lokal';
+          badge.style.background = '#fef3c7';
+          badge.style.color = '#92400e';
+        }
+      }
+    }
+
+    async function saveApiUrlFromUI(inputId) {
+      const inp = document.getElementById(inputId);
+      const val = inp ? inp.value.trim() : '';
+      if (!val) {
+        return clearApiUrlFromUI();
+      }
+      if (!/^https:\/\/script\.google\.com\//.test(val)) {
+        return showToast('❌ URL harus dimulai dengan https://script.google.com/...');
+      }
+      try { localStorage.setItem(API_URL_STORAGE_KEY, val); } catch (e) {}
+      updateApiConnectionUI();
+      showToast('⏳ Menguji koneksi ke server Apps Script...');
+      try {
+        const pub = await callServer('getPublicBranding');
+        if (pub && typeof pub === 'object' && !pub.message) {
+          APP_STATE.settings = { ...APP_STATE.settings, ...pub };
+          applySettingsToUI();
+          showToast('✅ Berhasil terhubung ke Google Sheets & Drive!');
+        } else {
+          showToast('⚠️ URL tersimpan, namun respons server: ' + ((pub && pub.message) || 'periksa deployment Web App.'));
+        }
+      } catch (err) {
+        showToast('❌ Gagal terhubung. Pastikan Code.gs sudah pakai doPost & akses diset "Siapa saja".');
+      }
+    }
+
+    function clearApiUrlFromUI() {
+      try { localStorage.removeItem(API_URL_STORAGE_KEY); } catch (e) {}
+      updateApiConnectionUI();
+      showToast('ℹ️ URL API direset (kembali ke mode lokal/bawaan).');
+    }
 
     function callServer(fnName, ...args) {
       return new Promise((resolve, reject) => {
@@ -1262,9 +1358,29 @@
               showToast('❌ ' + (err.message || err));
               reject(err);
             })[fnName](...args);
-        } else {
-          resolve(mockServerCall(fnName, args));
+          return;
         }
+        const apiUrl = getApiUrl();
+        if (apiUrl) {
+          fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ fn: fnName, args: args })
+          })
+            .then(res => res.json())
+            .then(data => {
+              if (data && data.success === false && data.message && fnName !== 'loginUser' && fnName !== 'downloadLaporanZip') {
+                showToast('❌ ' + data.message);
+              }
+              resolve(data);
+            })
+            .catch(err => {
+              showToast('❌ Koneksi server gagal: ' + (err.message || err));
+              reject(err);
+            });
+          return;
+        }
+        resolve(mockServerCall(fnName, args));
       });
     }
 
@@ -2965,6 +3081,7 @@
       document.getElementById('set-font-size').value = s.appNameFontSize || '20';
       document.getElementById('set-ss-url').value = s.spreadsheetUrl || '';
       document.getElementById('set-drive-url').value = s.driveFolderUrl || '';
+      updateApiConnectionUI();
       document.getElementById('set-max-spt').value = s.maxSptSizeMb || '2';
       document.getElementById('set-app-logo-size').value = s.appLogoSize || '42';
       document.getElementById('set-header-logo-size').value = s.headerLogoSize || '40';
@@ -3439,6 +3556,7 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       startRealtimeClock();
+      updateApiConnectionUI();
       document.getElementById('login-logo-preview').innerHTML = `<div style="width:52px;height:52px;">${LOGO_PRESETS[0].svg}</div>`;
       try {
         const pub = await callServer('getPublicBranding');
