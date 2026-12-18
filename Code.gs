@@ -138,6 +138,7 @@ function getDefaultSettingsObj() {
     appLogoSize: '42',
     spreadsheetUrl: '',
     driveFolderUrl: '',
+    webAppApiUrl: '',
     headerLogoBase64: '',
     headerLogoSize: '40',
     backgroundBase64: '',
@@ -874,7 +875,8 @@ function getPublicBranding() {
     loginCardTextColor: s.loginCardTextColor,
     loginCardBgImageBase64: s.loginCardBgImageBase64,
     loginBottomLogoBase64: s.loginBottomLogoBase64,
-    loginBottomLogoSize: s.loginBottomLogoSize
+    loginBottomLogoSize: s.loginBottomLogoSize,
+    webAppApiUrl: s.webAppApiUrl || ''
   };
 }
 
